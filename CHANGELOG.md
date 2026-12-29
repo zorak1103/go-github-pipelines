@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+
+- **govulncheck gate never failed** — The inline script in `ci.yml.tmpl` searched for a finding on
+  a single line, but `govulncheck -json` prints indented JSON, and it relied on exit code 3, which
+  `govulncheck` does not use in JSON mode. Every pipeline generated up to v1.4.0 passes whatever
+  the scan finds. The gate is now a small tested Go program, `tools/vulngate`, used by `ci.yml` and
+  `task vulncheck`.
+
+### Upgrade notes
+
+- Existing projects: copy `tools/vulngate`, replace the gate step in `ci.yml` and make sure the test
+  and lint tasks cover `./tools/...`. The first run may report vulnerabilities that were hidden so
+  far.
+
 ## [1.4.0] — 2026-09-08
 
 ### Features

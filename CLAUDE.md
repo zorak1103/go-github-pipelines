@@ -107,21 +107,23 @@ npx --yes renovate-config-validator renovate.json
 
 The `extra-toolchain.yml` block file also contains a commented-out example `customManager` snippet — keep it in sync with the current API format.
 
-### ci.yml.tmpl — govulncheck exit-code gate
+### templates/vulngate — govulncheck gate
 
-The govulncheck step must **not** use `|| true`. Exit codes:
-- `0` = clean (no vulnerabilities)
-- `3` = vulnerabilities found (handled by the ignore-list gate below)
-- anything else = tool error (network failure, binary missing, parse error) → **hard fail**
+`ci.yml` and `task vulncheck` run `go run ./tools/vulngate`, which runs `govulncheck -json ./...` and
+fails on called vulnerabilities that are not in `.govulncheck-ignore`. Two facts about
+`govulncheck -json` make a shell gate unsafe:
 
-Correct pattern:
-```bash
-govulncheck -json ./... > vulncheck_output.json 2>&1; GOVULN_EXIT=$?
-if [ "$GOVULN_EXIT" -ne 0 ] && [ "$GOVULN_EXIT" -ne 3 ]; then
-  echo "::error::govulncheck failed with exit code ${GOVULN_EXIT}"
-  exit "$GOVULN_EXIT"
-fi
-```
+- It exits `0` even when it finds vulnerabilities. Exit code `3` exists only in text mode.
+- It prints indented JSON, so a finding spans several lines and a line-based `grep` never matches.
+
+Keep these properties when you change the gate:
+
+- Output without a `config` message is an error, so unreadable output can't pass as "no findings".
+- Only called vulnerabilities fail (first trace frame has a `function`), the same as in text mode.
+- The logic stays in `gate.go` with its test. `main.go` only runs the binary and is `coverage-exempt`.
+
+After any change, prove that the gate goes red: run it in a project that calls a vulnerable
+dependency, or with an old Go patch release (`GOTOOLCHAIN=go1.X.0 go run ./tools/vulngate`).
 
 **govulncheck v1.4.0 guard:** The install step has a warning comment above the `# renovate:` annotation. Do not move the comment between the `# renovate:` line and the `run:` line — the Renovate regex pattern requires those two to remain adjacent. The `renovate.json.tmpl` govulncheck packageRule also has `"allowedVersions": "<1.4.0 || >1.4.0"` to block Renovate from automerging the broken version.
 
@@ -192,6 +194,7 @@ skills/building-go-github-pipelines/
     renovate.json.tmpl              ← Renovate config (4 base customManagers; mutest adds a fifth)
     check-coverage.sh               ← coverage gate (per-file/per-function/total)
     govulncheck-ignore.tmpl         ← CVE ignore-list (comment-only template)
+    vulngate/                       ← Go program behind the govulncheck gate, plus its test
     Taskfile.yml.tmpl               ← task runner (local/CI parity)
     Dockerfile.tmpl                 ← multi-stage Docker build (conditional)
     goreleaser.yaml.tmpl            ← GoReleaser config (conditional)
@@ -213,7 +216,7 @@ The `blocks/` files are instructional snippets inserted by the generator — the
 
 ## What not to change
 
-- The `govulncheck` ignore-list gate pattern (compare found vs. ignored via `comm -23`) — this is intentional and correct
+- The `govulncheck` gate as a tested Go program (`templates/vulngate/`) — do not turn it back into inline shell; the shell version never failed
 - `CGO_ENABLED=1` on the `test` job only (race detector requires cgo; build job intentionally uses `CGO_ENABLED=0`)
 - `fetch-depth: 0` on the secret-detection and mutation-test jobs (TruffleHog needs full history; mutest needs the PR base ref; other jobs use shallow clone for speed)
 - `go install` pinned for golangci-lint (not `golangci-lint-action` — exact version parity between local and CI is the goal)
