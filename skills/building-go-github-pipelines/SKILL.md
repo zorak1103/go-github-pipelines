@@ -182,6 +182,7 @@ re-run the build — or fix forward and repeat verification.
 - `.golangci.yml` — full ~30-linter config (v2 schema)
 - `scripts/check-coverage.sh` — configurable coverage gate (per-file default, 80% threshold), honors `// coverage-exempt:`; modes: per-file (default), per-function (strictest), total
 - `.govulncheck-ignore` — ignore-list for CVEs without fixes
+- `tools/vulngate/` — Go program behind the govulncheck gate, with its unit test
 - `.githooks/pre-commit` + `.githooks/pre-push` — local format/lint hooks, generated but inert until `task install-hooks` sets `core.hooksPath`; bypass with `--no-verify`
 
 ### Conditional
@@ -259,6 +260,7 @@ Write these files (always-on first, then conditionals):
 scripts/
   check-coverage.sh               ← from templates/check-coverage.sh (chmod +x)
 .govulncheck-ignore               ← from templates/govulncheck-ignore.tmpl
+tools/vulngate/                   ← from templates/vulngate/ (main.go, gate.go, gate_test.go)
 renovate.json                     ← from templates/renovate.json.tmpl
 Taskfile.yml                      ← from templates/Taskfile.yml.tmpl (if missing; upgrade with required hook/mutest tasks when present)
 .goreleaser.yaml                  ← from templates/goreleaser.yaml.tmpl (if GoReleaser)
@@ -273,6 +275,8 @@ Legacy pattern upgrades to always apply:
 - `dockers:` + `docker_manifests:` → `dockers_v2:` in goreleaser config
 - `golangci-lint-action` step → `go install` pinned step
 - `govulncheck@latest` plain run → ignore-list gate
+- Inline gate that greps `vulncheck_output.json` for `"finding":{"osv":...` (generated up to v1.4.0) → `tools/vulngate`. The old gate never matched and always passed, so expect the first run to report real findings: usually a Go patch update in `go.mod` fixes most of them
+- `task vulncheck` running `govulncheck ./...` → `go run ./tools/vulngate`
 - `@main` action pins → versioned pins
 - `GO_VERSION` env var + `go-version: ${{ env.GO_VERSION }}` on `setup-go` steps → drop the env var and switch to `go-version-file: go.mod`; also remove the `golang-version` Renovate customManager
 
@@ -325,7 +329,8 @@ After writing all files, run this mental dry-run checklist:
 - [ ] `golangci-lint version` in ci.yml matches version in `Taskfile.yml` (if locally installed)
 - [ ] `CGO_ENABLED=1` only on the `test` job (race detector needs it)
 - [ ] Release workflow (matrix): `verify` gates `build`, `build` gates `publish` (single publisher eliminates parallel release-API race)
-- [ ] `.govulncheck-ignore` exists and is referenced by the govulncheck gate in ci.yml
+- [ ] `.govulncheck-ignore` and `tools/vulngate/` exist, and both ci.yml and `task vulncheck` run `go run ./tools/vulngate`
+- [ ] The test and lint tasks cover `./tools/...` (existing Taskfiles may list only `./cmd/... ./internal/...`), otherwise the test of the gate never runs in CI
 - [ ] `fetch-depth: 0` on the secret-detection job (TruffleHog needs full history)
 - [ ] Action versions are consistent: `checkout@v6`, `setup-go@v6` (with `cache: true`),
       `setup-node@v6`, `upload-artifact@v7`, `download-artifact@v8`, docker actions `@v4`, `goreleaser-action@v7`

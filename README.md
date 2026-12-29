@@ -65,6 +65,7 @@ and ask for your Docker Hub username before generating the files.
 scripts/
   check-coverage.sh   — per-file 80% gate, honors // coverage-exempt:
 .govulncheck-ignore   — CVE ignore-list (with docs)
+tools/vulngate/       — runs govulncheck and applies the ignore-list, with a unit test
 renovate.json         — automerge rules + customManager regexes
 Taskfile.yml          — build, test, lint, vulncheck tasks (if missing)
 .goreleaser.yaml      — dockers_v2 multi-arch (if GoReleaser release)
